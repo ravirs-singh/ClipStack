@@ -207,6 +207,9 @@ final class CapturePane: PreferencePane {
 
     private lazy var enableCheck = checkbox("Enable ClipStack capture shortcuts", #selector(enableChanged))
     private var recorders: [CaptureKind: HotKeyRecorderView] = [:]
+    private lazy var takeOverButton = smallButton("Use ⇧⌘3 / ⇧⌘4 / ⇧⌘5 for ClipStack", #selector(takeOver))
+    private lazy var restoreButton = smallButton("Give them back to macOS", #selector(restoreKeys))
+    private let takeOverLabel = NSTextField(labelWithString: "")
 
     override func build() {
         row("Shortcuts:", enableCheck)
@@ -219,7 +222,11 @@ final class CapturePane: PreferencePane {
             row(kind.title.replacingOccurrences(of: "Capture ", with: "") + ":", r)
         }
         gap()
-        note("To use ⌘⇧3 / ⌘⇧4 / ⌘⇧5 here, first turn Apple's off under System Settings → Keyboard → Keyboard Shortcuts → Screenshots.")
+        note("Keep the keys you already use. One click turns Apple's ⇧⌘3 / ⇧⌘4 / ⇧⌘5 off and binds them here, so every shot lands in history and on the clipboard instantly — no floating thumbnail, no wait.")
+        takeOverLabel.font = .systemFont(ofSize: 12); takeOverLabel.textColor = .secondaryLabelColor
+        let b = NSStackView(views: [takeOverButton, restoreButton, takeOverLabel]); b.spacing = 8
+        row("Mac keys:", b)
+        note("If a key doesn't respond, check System Settings → Keyboard → Keyboard Shortcuts → Screenshots.")
         row(smallButton("Open Keyboard Shortcuts…", #selector(openShortcuts)))
     }
 
@@ -229,6 +236,21 @@ final class CapturePane: PreferencePane {
             if let b = Settings.captureHotKey(kind) { r.setBinding(keyCode: UInt16(b.keyCode), modifiers: b.modifiers) }
             r.isEnabled = Settings.captureEnabled
         }
+        let taken = SystemScreenshotKeys.takenOver
+        takeOverButton.isHidden = taken; restoreButton.isHidden = !taken
+        takeOverLabel.stringValue = taken ? "ClipStack owns the Mac screenshot keys." : ""
+    }
+
+    @objc private func takeOver() {
+        if SystemScreenshotKeys.takeOver() { refresh() } else { fail() }
+    }
+    @objc private func restoreKeys() {
+        if SystemScreenshotKeys.restore() { refresh() } else { fail() }
+    }
+    private func fail() {
+        let a = NSAlert(); a.messageText = "Couldn't change the shortcuts"
+        a.informativeText = "Turn Apple's Screenshot shortcuts off by hand in System Settings → Keyboard → Keyboard Shortcuts → Screenshots, then record ⇧⌘3 / ⇧⌘4 / ⇧⌘5 above."
+        a.runModal()
     }
 
     @objc private func enableChanged() { Settings.captureEnabled = enableCheck.state == .on }
