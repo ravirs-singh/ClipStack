@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import AppKit
 
 /// Hands Apple's ⇧⌘3 / ⇧⌘4 / ⇧⌘5 to ClipStack (and back). Apple's bindings live in com.apple.symbolichotkeys;
