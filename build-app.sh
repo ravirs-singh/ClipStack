@@ -12,8 +12,41 @@ cp Info.plist "$APP/Contents/Info.plist"
 cp Assets/menubar.png Assets/menubar@2x.png "$APP/Contents/Resources/" 2>/dev/null || true
 mkdir -p "$APP/Contents/Resources"
 iconutil -c icns Assets/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
-# Ad-hoc sign so Accessibility permission sticks across rebuilds.
-codesign --force --deep --sign - "$APP"
+# Sign with a persistent self-signed identity. An ad-hoc signature has no stable
+# identity, so macOS ties Accessibility / Screen Recording grants to the exact binary
+# and silently revokes them on every rebuild. A local certificate keeps them.
+IDENTITY="ClipStack Dev"
+if ! security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY"; then
+    echo "Creating local code-signing certificate '$IDENTITY' (one-time)…"
+    TMP=$(mktemp -d)
+    cat > "$TMP/cert.cnf" <<CNF
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = $IDENTITY
+[ext]
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+basicConstraints = critical, CA:false
+CNF
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$TMP/cert.cnf" \
+        -keyout "$TMP/key.pem" -out "$TMP/cert.pem" >/dev/null 2>&1
+    openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \
+        -name "$IDENTITY" -passout pass:clipstack -out "$TMP/dev.p12" >/dev/null 2>&1
+    security import "$TMP/dev.p12" -k ~/Library/Keychains/login.keychain-db -P clipstack \
+        -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+    security set-key-partition-list -S apple-tool:,apple: -s -k "" ~/Library/Keychains/login.keychain-db >/dev/null 2>&1 || true
+    # Trust the certificate for code signing so codesign accepts it without a dialog.
+    security add-trusted-cert -p codeSign -k ~/Library/Keychains/login.keychain-db "$TMP/cert.pem" 2>/dev/null \
+        || sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$TMP/cert.pem"
+    rm -rf "$TMP"
+fi
+if ! codesign --force --deep --sign "$IDENTITY" "$APP" 2>/dev/null; then
+    echo "Signing with '$IDENTITY' failed; falling back to ad-hoc (permissions will reset on rebuild)."
+    codesign --force --deep --sign - "$APP"
+fi
 
 # `open` on an already-running app just activates the old process, so quit it first.
 if pgrep -xq ClipStack; then
