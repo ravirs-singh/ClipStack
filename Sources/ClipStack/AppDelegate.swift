@@ -32,6 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         screenshots = ScreenshotWatcher(store: store)
+        // New screenshots go straight to the clipboard (file + pixels) so they can be pasted at once.
+        screenshots?.onAdded = { [weak self] item in
+            guard let self, Settings.screenshotAutoCopy else { return }
+            Paster.copy(item, monitor: self.monitor)
+        }
 
         popover = NSPopover()
         popover.behavior = .transient

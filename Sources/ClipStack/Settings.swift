@@ -85,6 +85,11 @@ enum Settings {
         get { d.object(forKey: "screenshotOCR") as? Bool ?? true }
         set { d.set(newValue, forKey: "screenshotOCR"); notify() }
     }
+    /// Put every new screenshot on the clipboard the moment it lands, so ⌘V works right away.
+    static var screenshotAutoCopy: Bool {
+        get { d.object(forKey: "screenshotAutoCopy") as? Bool ?? true }
+        set { d.set(newValue, forKey: "screenshotAutoCopy"); notify() }
+    }
     static var screenshotOrganize: Bool {
         get { d.object(forKey: "screenshotOrganize") as? Bool ?? false }
         set { d.set(newValue, forKey: "screenshotOrganize"); notify() }

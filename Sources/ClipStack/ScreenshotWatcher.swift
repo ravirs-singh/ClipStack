@@ -15,6 +15,9 @@ final class ScreenshotWatcher {
     private var knownFiles = Set<String>()
     private let ocrQueue = DispatchQueue(label: "ClipStack.ocr", qos: .utility)
 
+    /// Called on the main thread right after a screenshot is added to history (used to auto-copy it).
+    var onAdded: ((ClipItem) -> Void)?
+
     init(store: ClipStore) {
         self.store = store
         query.predicate = NSPredicate(format: "kMDItemIsScreenCapture == 1")
@@ -130,6 +133,7 @@ final class ScreenshotWatcher {
             DispatchQueue.main.async {
                 if url != original { self.seen.insert(url.path) }
                 let item = self.store.addScreenshot(source: url, thumbPath: thumbPath, appName: app)
+                self.onAdded?(item)
                 if ocr { self.runOCR(for: item, url: url) }
             }
         }
@@ -240,6 +244,7 @@ final class ScreenshotWatcher {
             guard let self, let thumbPath = Self.makeThumbnail(of: url, maxPixel: 1000, into: thumbDir) else { return }
             DispatchQueue.main.async {
                 let item = self.store.addScreenshot(source: url, thumbPath: thumbPath, appName: appName)
+                self.onAdded?(item)
                 if ocr { self.runOCR(for: item, url: url) }
             }
         }

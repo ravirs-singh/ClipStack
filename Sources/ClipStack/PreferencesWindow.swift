@@ -245,12 +245,15 @@ final class ScreenshotsPane: PreferencePane {
 
     private lazy var enableCheck = checkbox("Add new screenshots to history", #selector(changed))
     private lazy var ocrCheck = checkbox("Recognize text in screenshots", #selector(changed))
+    private lazy var autoCopyCheck = checkbox("Copy new screenshots to the clipboard", #selector(changed))
     private lazy var organizeCheck = checkbox("Move screenshots into monthly folders", #selector(changed))
     private let folderLabel = NSTextField(labelWithString: "")
     private lazy var folderButton = smallButton("Choose…", #selector(chooseFolder))
 
     override func build() {
         row("History:", enableCheck)
+        row("Clipboard:", autoCopyCheck)
+        note("Paste a screenshot anywhere with ⌘V the moment it's taken — no waiting, no extra copy.")
         row("Text:", ocrCheck)
         note("On-device OCR makes screenshot text searchable and lets you copy it.")
         gap()
@@ -267,6 +270,8 @@ final class ScreenshotsPane: PreferencePane {
         enableCheck.state = Settings.screenshotsEnabled ? .on : .off
         ocrCheck.state = Settings.screenshotOCR ? .on : .off
         organizeCheck.state = Settings.screenshotOrganize ? .on : .off
+        autoCopyCheck.state = Settings.screenshotAutoCopy ? .on : .off
+        autoCopyCheck.isEnabled = Settings.screenshotsEnabled
         ocrCheck.isEnabled = Settings.screenshotsEnabled
         organizeCheck.isEnabled = Settings.screenshotsEnabled
         folderButton.isEnabled = Settings.screenshotsEnabled && Settings.screenshotOrganize
@@ -277,6 +282,7 @@ final class ScreenshotsPane: PreferencePane {
         apply {
             Settings.screenshotsEnabled = enableCheck.state == .on
             Settings.screenshotOCR = ocrCheck.state == .on
+            Settings.screenshotAutoCopy = autoCopyCheck.state == .on
             Settings.screenshotOrganize = organizeCheck.state == .on
         }
     }
