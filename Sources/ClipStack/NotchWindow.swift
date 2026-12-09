@@ -180,12 +180,9 @@ final class NotchController {
         guard let screen else { return .zero }
         let size: NSSize
         switch state {
-        case .collapsed:
-            let music = notchView.nowPlaying != nil
-            let left: CGFloat = agents.waiting ? 84 : (music ? wing : 0)
-            let right: CGFloat = timer.isRunning ? 72 : (calendar.imminent != nil ? 70 : (music ? wing : 0))
-            size = NSSize(width: notchSize.width + (hasRealNotch ? 12 : 0) + left + right, height: notchSize.height)
-        case .toast:     size = NSSize(width: max(notchSize.width + 200, 420), height: notchSize.height + 42)
+        case .collapsed: size = NSSize(width: collapsedWidth, height: notchSize.height)
+        // Quiet copy feedback: no wider than the notch itself, one slim line underneath.
+        case .toast:     size = NSSize(width: collapsedWidth, height: notchSize.height + NotchView.toastStrip)
         case .timerDone: size = NSSize(width: max(notchSize.width + 260, 420), height: notchSize.height + 46)
         case .agentAsk:  size = NSSize(width: max(notchSize.width + 260, 540), height: notchSize.height + 92)
         case .shot:      size = NSSize(width: max(shotToastSize.width, notchSize.width + 200), height: notchSize.height + shotToastSize.height)
@@ -194,6 +191,13 @@ final class NotchController {
         let x = notchCenterX - size.width / 2
         let y = screen.frame.maxY - size.height
         return NSRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    private var collapsedWidth: CGFloat {
+        let music = notchView.nowPlaying != nil
+        let left: CGFloat = agents.waiting ? 84 : (music ? wing : 0)
+        let right: CGFloat = timer.isRunning ? 72 : (calendar.imminent != nil ? 70 : (music ? wing : 0))
+        return notchSize.width + (hasRealNotch ? 12 : 0) + left + right
     }
 
     private func setState(_ new: State, animated: Bool) {
@@ -363,7 +367,7 @@ final class NotchController {
             scheduleCollapse(after: 6)
         } else {
             setState(.toast, animated: true)
-            scheduleCollapse(after: 2.2)
+            scheduleCollapse(after: 1.2)
         }
     }
 
@@ -426,6 +430,7 @@ final class NotchView: NSView {
 
     var mode: Mode = .collapsed { didSet { needsLayout = true; needsDisplay = true } }
     var baseNotchSize = NSSize(width: 200, height: 32)
+    static let toastStrip: CGFloat = 22
     var hasRealNotch = false
     var items: [ClipItem] = [] { didSet { rebuildChips() } }
     var toastItem: ClipItem? { didSet { updateToast() } }
@@ -533,15 +538,15 @@ final class NotchView: NSView {
 
         toastIcon.contentTintColor = .white
         toastIcon.wantsLayer = true
-        toastIcon.layer?.cornerRadius = 9
+        toastIcon.layer?.cornerRadius = 6.5
         toastIcon.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
         toastIcon.imageScaling = .scaleProportionallyUpOrDown
         toastLabel.textColor = .white
-        toastLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        toastLabel.font = .systemFont(ofSize: 11, weight: .medium)
         toastLabel.lineBreakMode = .byTruncatingTail
         toastLabel.maximumNumberOfLines = 1
         toastStack.orientation = .horizontal
-        toastStack.spacing = 8
+        toastStack.spacing = 6
         toastStack.addArrangedSubview(toastIcon)
         toastStack.addArrangedSubview(toastLabel)
         toastStack.isHidden = true
@@ -742,40 +747,7 @@ final class NotchView: NSView {
             shotViews.forEach { $0.isHidden = true }
             setExpandedVisible(false)
             setMusicCardVisible(false)
-            let music = nowPlaying != nil
-            let timing = timer?.isRunning == true
-            let asking = agents?.waiting == true
-            let soon = calendar?.imminent
-            hintArt.isHidden = !music || asking
-            hintBars.isHidden = !music || timing || soon != nil
-            hintRing.isHidden = !timing; hintTime.isHidden = !timing
-            hintAgent.isHidden = !asking; hintAgentLabel.isHidden = !asking
-            hintCal.isHidden = soon == nil || timing; hintCalLabel.isHidden = hintCal.isHidden
-            setDoneVisible(false)
-            if asking {
-                hintAgent.frame = NSRect(x: 12, y: (cb.height - 10) / 2, width: 10, height: 10)
-                hintAgentLabel.sizeToFit(); hintAgentLabel.frame.origin = NSPoint(x: 27, y: (cb.height - hintAgentLabel.frame.height) / 2)
-                pulseAgentDot()
-            }
-            if let soon, !timing {
-                hintCalLabel.stringValue = soon.minutesUntil <= 0 ? "now" : "\(soon.minutesUntil)m"
-                hintCalLabel.sizeToFit()
-                hintCalLabel.frame.origin = NSPoint(x: cb.width - 12 - hintCalLabel.frame.width, y: (cb.height - hintCalLabel.frame.height) / 2)
-                hintCal.frame = NSRect(x: hintCalLabel.frame.minX - 18, y: (cb.height - 14) / 2, width: 14, height: 14)
-            }
-            if music && !asking {
-                let s = cb.height - 10
-                hintArt.frame = NSRect(x: 10, y: 5, width: s, height: s)
-                hintBars.frame = NSRect(x: cb.width - 10 - 18, y: (cb.height - 14) / 2, width: 18, height: 14)
-                hintBars.isAnimating = nowPlaying?.isPlaying == true
-            }
-            if timing, let tm = timer {
-                hintRing.frame = NSRect(x: cb.width - 10 - 18, y: (cb.height - 18) / 2, width: 18, height: 18)
-                hintRing.progress = tm.progress
-                hintTime.stringValue = NotchTimer.format(tm.remaining)
-                hintTime.sizeToFit()
-                hintTime.frame.origin = NSPoint(x: cb.width - 10 - 18 - 6 - hintTime.frame.width, y: (cb.height - hintTime.frame.height) / 2)
-            }
+            layoutWings(width: cb.width, height: cb.height)
         case .agentAsk:
             toastStack.isHidden = true; shotViews.forEach { $0.isHidden = true }
             setExpandedVisible(false); setMusicCardVisible(false); setDoneVisible(false)
@@ -809,14 +781,12 @@ final class NotchView: NSView {
             shotButtons.frame = NSRect(x: tx, y: cb.height - 34, width: cb.width - tx - padX, height: 24)
         case .toast:
             shotViews.forEach { $0.isHidden = true }
-            setExpandedVisible(false)
-            hintRing.isHidden = true; hintTime.isHidden = true; setDoneVisible(false)
-            [hintAgent, hintAgentLabel, hintCal, hintCalLabel, agentCard].forEach { $0.isHidden = true }
-            hintArt.isHidden = true; hintBars.isHidden = true; setMusicCardVisible(false)
+            setExpandedVisible(false); setMusicCardVisible(false); setDoneVisible(false)
+            agentCard.isHidden = true
+            layoutWings(width: cb.width, height: baseNotchSize.height)   // wings stay exactly where they were
             toastStack.isHidden = false
-            let w = cb.width - padX * 2
-            toastStack.frame = NSRect(x: padX, y: baseNotchSize.height + 11, width: w, height: 20)
-            toastIcon.frame.size = NSSize(width: 18, height: 18)
+            toastStack.frame = NSRect(x: 14, y: baseNotchSize.height + 3, width: cb.width - 28, height: 16)
+            toastIcon.frame.size = NSSize(width: 13, height: 13)
         case .expanded:
             toastStack.isHidden = true
             shotViews.forEach { $0.isHidden = true }
@@ -1071,6 +1041,46 @@ final class NotchView: NSView {
     }
 
     // MARK: Content
+
+
+    /// Wing content (album art, audio bars, timer ring, agent dot, calendar countdown) for the collapsed notch.
+    /// `height` is the band the wings centre in: the full shape when collapsed, just the notch row when a toast strip hangs below.
+    private func layoutWings(width: CGFloat, height: CGFloat) {
+            let music = nowPlaying != nil
+            let timing = timer?.isRunning == true
+            let asking = agents?.waiting == true
+            let soon = calendar?.imminent
+            hintArt.isHidden = !music || asking
+            hintBars.isHidden = !music || timing || soon != nil
+            hintRing.isHidden = !timing; hintTime.isHidden = !timing
+            hintAgent.isHidden = !asking; hintAgentLabel.isHidden = !asking
+            hintCal.isHidden = soon == nil || timing; hintCalLabel.isHidden = hintCal.isHidden
+            setDoneVisible(false)
+            if asking {
+                hintAgent.frame = NSRect(x: 12, y: (height - 10) / 2, width: 10, height: 10)
+                hintAgentLabel.sizeToFit(); hintAgentLabel.frame.origin = NSPoint(x: 27, y: (height - hintAgentLabel.frame.height) / 2)
+                pulseAgentDot()
+            }
+            if let soon, !timing {
+                hintCalLabel.stringValue = soon.minutesUntil <= 0 ? "now" : "\(soon.minutesUntil)m"
+                hintCalLabel.sizeToFit()
+                hintCalLabel.frame.origin = NSPoint(x: width - 12 - hintCalLabel.frame.width, y: (height - hintCalLabel.frame.height) / 2)
+                hintCal.frame = NSRect(x: hintCalLabel.frame.minX - 18, y: (height - 14) / 2, width: 14, height: 14)
+            }
+            if music && !asking {
+                let s = height - 10
+                hintArt.frame = NSRect(x: 10, y: 5, width: s, height: s)
+                hintBars.frame = NSRect(x: width - 10 - 18, y: (height - 14) / 2, width: 18, height: 14)
+                hintBars.isAnimating = nowPlaying?.isPlaying == true
+            }
+            if timing, let tm = timer {
+                hintRing.frame = NSRect(x: width - 10 - 18, y: (height - 18) / 2, width: 18, height: 18)
+                hintRing.progress = tm.progress
+                hintTime.stringValue = NotchTimer.format(tm.remaining)
+                hintTime.sizeToFit()
+                hintTime.frame.origin = NSPoint(x: width - 10 - 18 - 6 - hintTime.frame.width, y: (height - hintTime.frame.height) / 2)
+            }
+    }
 
     private func updateToast() {
         guard let item = toastItem else { return }
