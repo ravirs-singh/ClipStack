@@ -16,7 +16,9 @@ iconutil -c icns Assets/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns
 # identity, so macOS ties Accessibility / Screen Recording grants to the exact binary
 # and silently revokes them on every rebuild. A local certificate keeps them.
 IDENTITY="ClipStack Dev"
-if ! security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY"; then
+# Look the certificate up by name (not via find-identity, which hides untrusted ones and
+# would otherwise mint a brand-new identity on every build, resetting the permissions again).
+if ! security find-certificate -c "$IDENTITY" ~/Library/Keychains/login.keychain-db >/dev/null 2>&1; then
     echo "Creating local code-signing certificate '$IDENTITY' (one-time)…"
     TMP=$(mktemp -d)
     cat > "$TMP/cert.cnf" <<CNF
@@ -46,8 +48,14 @@ CNF
         || sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$TMP/cert.pem"
     rm -rf "$TMP"
 fi
-if ! codesign --force --deep --sign "$IDENTITY" "$APP" 2>/dev/null; then
-    echo "Signing with '$IDENTITY' failed; falling back to ad-hoc (permissions will reset on rebuild)."
+if codesign --force --deep --sign "$IDENTITY" "$APP" 2>"$APP.sign.log"; then
+    rm -f "$APP.sign.log"
+    echo "Signed with '$IDENTITY' (permissions persist across rebuilds)."
+else
+    echo "WARNING: signing with '$IDENTITY' failed — $(tr '\n' ' ' < "$APP.sign.log")"
+    echo "         Falling back to ad-hoc; Accessibility will reset on every rebuild."
+    echo "         Fix: open Keychain Access → login → My Certificates → 'ClipStack Dev' → Trust → Code Signing: Always Trust."
+    rm -f "$APP.sign.log"
     codesign --force --deep --sign - "$APP"
 fi
 
