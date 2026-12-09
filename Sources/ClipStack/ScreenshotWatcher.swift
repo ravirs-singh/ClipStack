@@ -13,6 +13,11 @@ final class ScreenshotWatcher {
     private var dirSource: DispatchSourceFileSystemObject?
     private var dirFD: Int32 = -1
     private var knownFiles = Set<String>()
+    private var tmpSource: DispatchSourceFileSystemObject?
+    private var tmpFD: Int32 = -1
+    private var tmpSeen = Set<String>()
+    /// Screenshots grabbed early from the floating-thumbnail temp folder, keyed by filename, waiting for the final file.
+    private var pendingFinal: [String: ClipItem] = [:]
     private let ocrQueue = DispatchQueue(label: "ClipStack.ocr", qos: .utility)
 
     /// Called on the main thread right after a screenshot is added to history (used to auto-copy it).
@@ -40,9 +45,11 @@ final class ScreenshotWatcher {
         if Settings.screenshotsEnabled, !started {
             started = query.start()
             watchFolder()
+            watchThumbnailTemp()
         } else if !Settings.screenshotsEnabled, started {
             query.stop(); started = false
             stopWatchingFolder()
+            tmpSource?.cancel(); tmpSource = nil; tmpFD = -1
         }
     }
 
@@ -73,6 +80,87 @@ final class ScreenshotWatcher {
         NSLog("ClipStack: watching screenshots in \(folder.path)")
     }
 
+    // MARK: Floating-thumbnail fast path
+    //
+    // With "Show Floating Thumbnail" on, macOS holds the screenshot back from the Desktop for ~5 s, but it has
+    // already written the PNG to the per-user temp dir under TemporaryItems/NSIRD_screencaptureui_*/.
+    // Watching that folder gets the shot the instant it's taken; when the final file lands on the Desktop
+    // the history item is re-pointed at it instead of being added a second time.
+
+    private static var temporaryItemsDir: URL? {
+        var buf = [Int8](repeating: 0, count: Int(PATH_MAX))
+        let n = confstr(_CS_DARWIN_USER_TEMP_DIR, &buf, buf.count)
+        guard n > 0 else { return nil }
+        let t = URL(fileURLWithPath: String(cString: buf)).appendingPathComponent("TemporaryItems")
+        try? FileManager.default.createDirectory(at: t, withIntermediateDirectories: true)
+        return t
+    }
+
+    private func watchThumbnailTemp() {
+        tmpSource?.cancel(); tmpSource = nil
+        guard let dir = Self.temporaryItemsDir else { return }
+        tmpSeen = Set(Self.thumbnailTempFiles(in: dir).map { $0.path })
+        tmpFD = open(dir.path, O_EVTONLY)
+        guard tmpFD >= 0 else { NSLog("ClipStack: cannot watch \(dir.path)"); return }
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: tmpFD, eventMask: [.write, .rename, .link], queue: .main)
+        src.setEventHandler { [weak self] in self?.thumbnailTempChanged(dir) }
+        src.setCancelHandler { [fd = tmpFD] in close(fd) }
+        src.resume()
+        tmpSource = src
+        NSLog("ClipStack: watching floating-thumbnail temp in \(dir.path)")
+    }
+
+    private static func thumbnailTempFiles(in dir: URL) -> [URL] {
+        let fm = FileManager.default
+        guard let subs = try? fm.contentsOfDirectory(atPath: dir.path) else { return [] }
+        var out: [URL] = []
+        for s in subs where s.hasPrefix("NSIRD_screencaptureui_") {
+            let d = dir.appendingPathComponent(s)
+            for f in (try? fm.contentsOfDirectory(atPath: d.path)) ?? [] where !f.hasPrefix(".") {
+                let ext = (f as NSString).pathExtension.lowercased()
+                if ["png", "jpg", "jpeg", "heic", "tiff"].contains(ext) { out.append(d.appendingPathComponent(f)) }
+            }
+        }
+        return out
+    }
+
+    private func thumbnailTempChanged(_ dir: URL) {
+        // The subfolder appears first and the file a moment later; look twice.
+        for delay in [0.0, 0.25, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                for url in Self.thumbnailTempFiles(in: dir) where !self.tmpSeen.contains(url.path) {
+                    self.tmpSeen.insert(url.path)
+                    self.ingestEarly(url)
+                }
+            }
+        }
+    }
+
+    /// Copy the temp PNG into our images dir (the temp file moves away when the thumbnail closes) and add it now.
+    private func ingestEarly(_ tmp: URL) {
+        let name = tmp.lastPathComponent
+        guard pendingFinal[name] == nil, !knownFiles.contains(name) else { return }
+        let app = frontmostAppName()
+        let ocr = Settings.screenshotOCR
+        let thumbDir = store.imagesDir
+        workQueue.async { [weak self] in
+            guard let self, Self.waitUntilStable(tmp, timeout: 2) else { return }
+            let copy = thumbDir.appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: copy)
+            guard (try? FileManager.default.copyItem(at: tmp, to: copy)) != nil,
+                  let thumbPath = Self.makeThumbnail(of: copy, maxPixel: 1000, into: thumbDir) else { return }
+            DispatchQueue.main.async {
+                let item = self.store.addScreenshot(source: copy, thumbPath: thumbPath, appName: app)
+                self.pendingFinal[name] = item
+                self.onAdded?(item)
+                if ocr { self.runOCR(for: item, url: copy) }
+                // If the final file never shows up (thumbnail deleted or dragged elsewhere), keep our copy and forget the link.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.pendingFinal[name] = nil }
+            }
+        }
+    }
+
     private func stopWatchingFolder() {
         dirSource?.cancel(); dirSource = nil; dirFD = -1
     }
@@ -90,6 +178,17 @@ final class ScreenshotWatcher {
                let created = attrs[.creationDate] as? Date, Date().timeIntervalSince(created) > 10 { continue }
             guard !seen.contains(url.path) else { continue }
             seen.insert(url.path)
+            if let early = pendingFinal.removeValue(forKey: name) {
+                // Already in history from the temp folder: point it at the real file once it's fully written.
+                workQueue.async { [weak self] in
+                    guard let self, Self.waitUntilStable(url) else { return }
+                    DispatchQueue.main.async {
+                        if let old = early.sourceURL, old.path != url.path, old.path.hasPrefix(self.store.imagesDir.path) { try? FileManager.default.removeItem(at: old) }
+                        self.store.setSource(url, for: early)
+                    }
+                }
+                continue
+            }
             ingest(url)
         }
     }
@@ -111,6 +210,7 @@ final class ScreenshotWatcher {
                   !seen.contains(p),
                   !(p as NSString).lastPathComponent.hasPrefix(".") else { continue }
             seen.insert(p)
+            if pendingFinal[(p as NSString).lastPathComponent] != nil { continue }   // folder watcher handles the re-point
             // Spotlight can fire while the file is still being finalized.
             ingest(URL(fileURLWithPath: p))
         }

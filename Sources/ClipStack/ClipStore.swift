@@ -86,6 +86,12 @@ final class ClipStore {
         return item
     }
 
+    /// Re-point a screenshot at its final file (used when a shot grabbed from macOS's temp folder lands on the Desktop).
+    func setSource(_ url: URL, for item: ClipItem) {
+        guard let idx = items.firstIndex(of: item) else { return }
+        items[idx].sourcePath = url.path
+        save()
+    }
     func setOCRText(_ text: String, for item: ClipItem) {
         guard let idx = items.firstIndex(of: item) else { return }
         items[idx].ocrText = text
