@@ -33,8 +33,11 @@ basicConstraints = critical, CA:false
 CNF
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$TMP/cert.cnf" \
         -keyout "$TMP/key.pem" -out "$TMP/cert.pem" >/dev/null 2>&1
+    # OpenSSL 3 defaults to AES/PBKDF2 for PKCS#12, which macOS cannot import
+    # ("MAC verification failed"); force the legacy algorithms macOS understands.
     openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \
-        -name "$IDENTITY" -passout pass:clipstack -out "$TMP/dev.p12" >/dev/null 2>&1
+        -name "$IDENTITY" -passout pass:clipstack -out "$TMP/dev.p12" \
+        -macalg sha1 -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES >/dev/null 2>&1
     security import "$TMP/dev.p12" -k ~/Library/Keychains/login.keychain-db -P clipstack \
         -T /usr/bin/codesign -T /usr/bin/security >/dev/null
     security set-key-partition-list -S apple-tool:,apple: -s -k "" ~/Library/Keychains/login.keychain-db >/dev/null 2>&1 || true
