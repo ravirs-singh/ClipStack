@@ -577,8 +577,8 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
                 actionsPopup.isEnabled = true
                 if let ocr = item.ocrText, !ocr.isEmpty {
                     previewText.string = ocr
-                    previewText.font = .systemFont(ofSize: 12)
-                    previewText.textColor = .secondaryLabelColor
+                    previewText.font = .systemFont(ofSize: 13)
+                    previewText.textColor = .labelColor
                     previewScroll.isHidden = false
                     splitPreview = true
                 }
