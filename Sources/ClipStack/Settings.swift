@@ -90,6 +90,12 @@ enum Settings {
         get { d.object(forKey: "screenshotAutoCopy") as? Bool ?? true }
         set { d.set(newValue, forKey: "screenshotAutoCopy"); notify() }
     }
+    /// Turn off macOS's floating screenshot thumbnail. With it on, the file (and therefore the clip)
+    /// only appears ~5 s after the shot; with it off the file lands instantly.
+    static var screenshotInstantSave: Bool {
+        get { d.object(forKey: "screenshotInstantSave") as? Bool ?? true }
+        set { d.set(newValue, forKey: "screenshotInstantSave"); notify() }
+    }
     static var screenshotOrganize: Bool {
         get { d.object(forKey: "screenshotOrganize") as? Bool ?? false }
         set { d.set(newValue, forKey: "screenshotOrganize"); notify() }

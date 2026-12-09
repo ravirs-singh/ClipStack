@@ -28,6 +28,12 @@ enum SystemScreenshotKeys {
         return true
     }
 
+    /// Apple's floating thumbnail delays writing the screenshot file by ~5 s. `instant` = true hides it
+    /// so the file (and the clip) appear immediately. Takes effect for the next screenshot, no restart.
+    @discardableResult static func setFloatingThumbnail(hidden: Bool) -> Bool {
+        run("/usr/bin/defaults", ["write", "com.apple.screencapture", "show-thumbnail", "-bool", hidden ? "false" : "true"])
+    }
+
     private static func setEnabled(_ on: Bool, _ e: (id: Int, kind: CaptureKind, key: Int, code: Int)) -> Bool {
         let value = "{ enabled = \(on ? 1 : 0); value = { parameters = (\(e.key), \(e.code), 1179648); type = standard; }; }"
         return run("/usr/bin/defaults", ["write", "com.apple.symbolichotkeys", "AppleSymbolicHotKeys", "-dict-add", "\(e.id)", value])

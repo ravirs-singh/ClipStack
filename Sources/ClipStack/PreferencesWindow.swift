@@ -268,6 +268,7 @@ final class ScreenshotsPane: PreferencePane {
     private lazy var enableCheck = checkbox("Add new screenshots to history", #selector(changed))
     private lazy var ocrCheck = checkbox("Recognize text in screenshots", #selector(changed))
     private lazy var autoCopyCheck = checkbox("Copy new screenshots to the clipboard", #selector(changed))
+    private lazy var instantCheck = checkbox("Save screenshots instantly (hide macOS's floating thumbnail)", #selector(changed))
     private lazy var organizeCheck = checkbox("Move screenshots into monthly folders", #selector(changed))
     private let folderLabel = NSTextField(labelWithString: "")
     private lazy var folderButton = smallButton("Choose…", #selector(chooseFolder))
@@ -276,6 +277,8 @@ final class ScreenshotsPane: PreferencePane {
         row("History:", enableCheck)
         row("Clipboard:", autoCopyCheck)
         note("Paste a screenshot anywhere with ⌘V the moment it's taken — no waiting, no extra copy.")
+        row("", instantCheck)
+        note("macOS normally waits ~5 s for its thumbnail before writing the file. Turn this on so ⇧⌘3/4/5 land in ClipStack at once.")
         row("Text:", ocrCheck)
         note("On-device OCR makes screenshot text searchable and lets you copy it.")
         gap()
@@ -294,6 +297,7 @@ final class ScreenshotsPane: PreferencePane {
         organizeCheck.state = Settings.screenshotOrganize ? .on : .off
         autoCopyCheck.state = Settings.screenshotAutoCopy ? .on : .off
         autoCopyCheck.isEnabled = Settings.screenshotsEnabled
+        instantCheck.state = Settings.screenshotInstantSave ? .on : .off
         ocrCheck.isEnabled = Settings.screenshotsEnabled
         organizeCheck.isEnabled = Settings.screenshotsEnabled
         folderButton.isEnabled = Settings.screenshotsEnabled && Settings.screenshotOrganize
@@ -305,6 +309,10 @@ final class ScreenshotsPane: PreferencePane {
             Settings.screenshotsEnabled = enableCheck.state == .on
             Settings.screenshotOCR = ocrCheck.state == .on
             Settings.screenshotAutoCopy = autoCopyCheck.state == .on
+            if Settings.screenshotInstantSave != (instantCheck.state == .on) {
+                Settings.screenshotInstantSave = instantCheck.state == .on
+                SystemScreenshotKeys.setFloatingThumbnail(hidden: Settings.screenshotInstantSave)
+            }
             Settings.screenshotOrganize = organizeCheck.state == .on
         }
     }

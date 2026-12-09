@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         screenshots = ScreenshotWatcher(store: store)
+        if Settings.screenshotInstantSave { SystemScreenshotKeys.setFloatingThumbnail(hidden: true) }
         // New screenshots go straight to the clipboard (file + pixels) so they can be pasted at once.
         screenshots?.onAdded = { [weak self] item in
             guard let self, Settings.screenshotAutoCopy else { return }
