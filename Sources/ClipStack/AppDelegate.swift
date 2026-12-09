@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)   // menu-bar only, no Dock icon
+        installEditMenu()
         // An earlier build could unload macOS's volume/brightness overlay; make sure it's back.
         let restore = Process(); restore.executableURL = URL(fileURLWithPath: "/bin/launchctl")
         restore.arguments = ["bootstrap", "gui/\(getuid())", "/System/Library/LaunchAgents/com.apple.OSDUIHelper.plist"]
@@ -50,6 +51,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// A freshly launched build replaces any ClipStack already running (handy after rebuilds).
+    /// Accessory apps have no menu bar, so ⌘C/⌘V/⌘X/⌘A have nothing to route through and
+    /// text views silently ignore them. A hidden Edit menu gives the key equivalents a target.
+    private func installEditMenu() {
+        let main = NSMenu()
+        let app = NSMenuItem(); main.addItem(app)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit ClipStack", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.submenu = appMenu
+        let edit = NSMenuItem(); main.addItem(edit)
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.submenu = editMenu
+        NSApp.mainMenu = main
+    }
+
     private func quitOtherInstances() {
         guard let bundleID = Bundle.main.bundleIdentifier else { return }
         for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
