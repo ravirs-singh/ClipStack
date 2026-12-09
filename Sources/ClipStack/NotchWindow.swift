@@ -181,8 +181,8 @@ final class NotchController {
         let size: NSSize
         switch state {
         case .collapsed: size = NSSize(width: collapsedWidth, height: notchSize.height)
-        // Quiet copy feedback: no wider than the notch itself, one slim line underneath.
-        case .toast:     size = NSSize(width: collapsedWidth, height: notchSize.height + NotchView.toastStrip)
+        // Copy feedback never drops below the menu bar: the notch grows sideways at its own height, Dynamic-Island style.
+        case .toast:     size = NSSize(width: notchSize.width + (hasRealNotch ? 12 : 0) + NotchView.toastWing * 2, height: notchSize.height)
         case .timerDone: size = NSSize(width: max(notchSize.width + 260, 420), height: notchSize.height + 46)
         case .agentAsk:  size = NSSize(width: max(notchSize.width + 260, 540), height: notchSize.height + 92)
         case .shot:      size = NSSize(width: max(shotToastSize.width, notchSize.width + 200), height: notchSize.height + shotToastSize.height)
@@ -367,7 +367,7 @@ final class NotchController {
             scheduleCollapse(after: 6)
         } else {
             setState(.toast, animated: true)
-            scheduleCollapse(after: 1.2)
+            scheduleCollapse(after: 1.0)
         }
     }
 
@@ -430,7 +430,7 @@ final class NotchView: NSView {
 
     var mode: Mode = .collapsed { didSet { needsLayout = true; needsDisplay = true } }
     var baseNotchSize = NSSize(width: 200, height: 32)
-    static let toastStrip: CGFloat = 22
+    static let toastWing: CGFloat = 60
     var hasRealNotch = false
     var items: [ClipItem] = [] { didSet { rebuildChips() } }
     var toastItem: ClipItem? { didSet { updateToast() } }
@@ -547,10 +547,9 @@ final class NotchView: NSView {
         toastLabel.maximumNumberOfLines = 1
         toastStack.orientation = .horizontal
         toastStack.spacing = 6
-        toastStack.addArrangedSubview(toastIcon)
-        toastStack.addArrangedSubview(toastLabel)
-        toastStack.isHidden = true
-        content.addSubview(toastStack)
+        toastStack.isHidden = true; toastIcon.isHidden = true; toastLabel.isHidden = true
+        toastIcon.isHidden = true; toastLabel.isHidden = true
+        content.addSubview(toastIcon); content.addSubview(toastLabel)
 
         header.textColor = NSColor.white.withAlphaComponent(0.5)
         header.font = .systemFont(ofSize: 10, weight: .semibold)
@@ -743,20 +742,20 @@ final class NotchView: NSView {
         let padX: CGFloat = 16
         switch mode {
         case .collapsed:
-            toastStack.isHidden = true
+            toastStack.isHidden = true; toastIcon.isHidden = true; toastLabel.isHidden = true
             shotViews.forEach { $0.isHidden = true }
             setExpandedVisible(false)
             setMusicCardVisible(false)
             layoutWings(width: cb.width, height: cb.height)
         case .agentAsk:
-            toastStack.isHidden = true; shotViews.forEach { $0.isHidden = true }
+            toastStack.isHidden = true; toastIcon.isHidden = true; toastLabel.isHidden = true; shotViews.forEach { $0.isHidden = true }
             setExpandedVisible(false); setMusicCardVisible(false); setDoneVisible(false)
             [hintArt, hintBars, hintRing, hintTime, hintAgent, hintAgentLabel, hintCal, hintCalLabel].forEach { $0.isHidden = true }
             agentCard.isHidden = false
             agentCard.frame = NSRect(x: padX, y: baseNotchSize.height + 10, width: cb.width - padX * 2, height: cb.height - baseNotchSize.height - 20)
             layoutAgentCard()
         case .timerDone:
-            toastStack.isHidden = true; shotViews.forEach { $0.isHidden = true }
+            toastStack.isHidden = true; toastIcon.isHidden = true; toastLabel.isHidden = true; shotViews.forEach { $0.isHidden = true }
             agentCard.isHidden = true
             setExpandedVisible(false); setMusicCardVisible(false)
             hintArt.isHidden = true; hintBars.isHidden = true; hintRing.isHidden = true; hintTime.isHidden = true
@@ -766,7 +765,7 @@ final class NotchView: NSView {
             doneDismiss.frame.origin = NSPoint(x: cb.width - padX - doneDismiss.frame.width, y: baseNotchSize.height + 8)
             doneRepeat.frame.origin = NSPoint(x: doneDismiss.frame.minX - 8 - doneRepeat.frame.width, y: baseNotchSize.height + 8)
         case .shot:
-            toastStack.isHidden = true
+            toastStack.isHidden = true; toastIcon.isHidden = true; toastLabel.isHidden = true
             setExpandedVisible(false)
             hintRing.isHidden = true; hintTime.isHidden = true; setDoneVisible(false)
             [hintAgent, hintAgentLabel, hintCal, hintCalLabel, agentCard].forEach { $0.isHidden = true }
@@ -782,13 +781,14 @@ final class NotchView: NSView {
         case .toast:
             shotViews.forEach { $0.isHidden = true }
             setExpandedVisible(false); setMusicCardVisible(false); setDoneVisible(false)
-            agentCard.isHidden = true
-            layoutWings(width: cb.width, height: baseNotchSize.height)   // wings stay exactly where they were
-            toastStack.isHidden = false
-            toastStack.frame = NSRect(x: 14, y: baseNotchSize.height + 3, width: cb.width - 28, height: 16)
-            toastIcon.frame.size = NSSize(width: 13, height: 13)
+            [hintArt, hintBars, hintRing, hintTime, hintAgent, hintAgentLabel, hintCal, hintCalLabel, agentCard].forEach { $0.isHidden = true }
+            toastIcon.isHidden = false; toastLabel.isHidden = false
+            let ih: CGFloat = 16
+            toastIcon.frame = NSRect(x: 12, y: (cb.height - ih) / 2, width: ih, height: ih)                       // left wing
+            toastLabel.sizeToFit()
+            toastLabel.frame.origin = NSPoint(x: cb.width - 12 - toastLabel.frame.width, y: (cb.height - toastLabel.frame.height) / 2)   // right wing
         case .expanded:
-            toastStack.isHidden = true
+            toastStack.isHidden = true; toastIcon.isHidden = true; toastLabel.isHidden = true
             shotViews.forEach { $0.isHidden = true }
             [hintArt, hintBars, hintRing, hintTime, hintAgent, hintAgentLabel, hintCal, hintCalLabel].forEach { $0.isHidden = true }
             setMusicCardVisible(false); setDoneVisible(false); setExpandedVisible(false)
@@ -1086,7 +1086,7 @@ final class NotchView: NSView {
         guard let item = toastItem else { return }
         let t = item.smartType
         toastIcon.image = NSImage(systemSymbolName: t.symbol, accessibilityDescription: t.rawValue)
-        toastLabel.stringValue = "Copied · " + item.preview
+        toastLabel.stringValue = "Copied"
         if item.isScreenshot {
             shotThumb.image = item.image
             shotTitle.stringValue = "Screenshot saved · " + item.preview
